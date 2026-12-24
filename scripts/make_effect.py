@@ -841,6 +841,13 @@ float3 BLUR_Dither(float3 c, float2 pos)
 """
 
 TAIL = r"""
+#ifndef BLUR_FROST_ANIMATE
+	#define BLUR_FROST_ANIMATE 0 // frosted glass: 1 new noise every frame, so the grain averages out over time; 0 the grain stands still
+#endif
+#if BLUR_FROST && BLUR_FROST_ANIMATE
+uniform float BLUR_FrameCount < source = "framecount"; >;
+#endif
+
 uniform int BLUR_Help <
 	ui_type = "radio"; ui_label = " ";
 	ui_category = "Help: preprocessor definitions"; ui_category_closed = true;
@@ -856,6 +863,9 @@ uniform int BLUR_Help <
 		"BLUR_FROST = " BLUR_STR(BLUR_FROST) ", BLUR_FROST_SHARE = " BLUR_STR(BLUR_FROST_SHARE) "\n"
 		"  Frosted glass: the blur is made SHARE % narrower and a random scatter of the\n"
 		"  final read makes up the width.\n"
+		"BLUR_FROST_ANIMATE = " BLUR_STR(BLUR_FROST_ANIMATE) "\n"
+		"  Frosted glass: 1 changes the noise every frame. At high frame rates the grain\n"
+		"  partly averages out to the eye; at 24-30 fps it may shimmer. 0: it stands still.\n"
 		"BLUR_DITHER = " BLUR_STR(BLUR_DITHER) "\n"
 		"  Dither against banding: 0 off, 1 blue noise triangular per channel (one read),\n"
 		"  2 blue noise triangular per channel (two reads), 3 blue noise rectangular per channel,\n"
@@ -897,12 +907,19 @@ uniform bool BLUR_ShowBlur <
 // Frosted glass: move the final read to a random point in a disk. The blur passes make the blur
 // BLUR_FROST_SHARE % narrower; a disk of radius R adds (R / 2)^2 to the variance on each axis, so
 // R = 2 sqrt(sigma^2 - sigma_blur^2) gives the full width back (plus BLUR_FrostRadius).
+// Animated: every frame adds the next step of the R2 sequence to the noise. The two values need different
+// steps: with the same one a pixel only ever visits one curve in the disk, and the grain never averages out.
 float2 BLUR_Frost(float2 pos, float2 uv)
 {
 	const float sigma = BLUR_SIZE * BLUR_SizeTune * BUFFER_HEIGHT / 1080.0;
 	const float keep = BLUR_KEEP / 100.0;
 	const float radius = 2.0 * sigma * sqrt(1.0 - keep * keep) + BLUR_FrostRadius;
+#if BLUR_FROST_ANIMATE
+	// (frame mod 1024) * (0.7548776662, 0.5698402910), the mod as frac(frame / 1024) * 1024
+	const float2 u = frac(BLUR_Noise2(pos) + frac(BLUR_FrameCount / 1024.0) * float2(772.9947302, 583.5164580));
+#else
 	const float2 u = BLUR_Noise2(pos);
+#endif
 	float2 cs; sincos(6.2831853 * u.x, cs.y, cs.x);
 	return uv + cs * (sqrt(u.y) * radius) * BUFFER_PIXEL_SIZE;
 }
